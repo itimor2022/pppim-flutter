@@ -20,6 +20,8 @@ class Config {
 
   /// ⭐ 国内 DNS TXT 配置域名列表
   static const List<String> _dnsConfigDomains = [
+    "cfg.202652.cc",
+    "cfg.202651.cc",
     "cfg.147995.top",
     "cfg.qlzgd.one",
     "cfg.qlzg2.one",
@@ -208,51 +210,27 @@ class Config {
     }
   }
 
-  /// ⭐ 后台异步探测更优线路（DNS / OSS / 默认），独立于 UI 主流程。
+  /// ⭐ 后台异步探测更优线路（OSS / DNS / 默认），独立于 UI 主流程。
   /// - 任意步骤异常都会被捕获，不影响 App 运行。
   /// - 每步有独立超时，避免长时间挂起。
   /// - 探测成功后通过 hostChangedListener 通知业务层（自动重连等）。
+  /// - 优先级：OSS → DNS → 默认；OSS 拿不到/不可访问时才回退 DNS。
   static Future<void> startBackgroundHostDiscovery() async {
     Logger.print("================ 后台线路探测 START ================");
 
     final cachedHost = DataSp.getServerConfig()?['serverIP']?.toString();
 
-    // -------- 第一步：DNS 查询（带总超时）--------
+    // -------- 第一步：OSS TXT 文件（带超时，优先）--------
+    bool ossReachable = false;
     try {
-      Logger.print("---------------- 后台·DNS 查询 ----------------");
-      final dnsHosts = await _fetchHostsFromDNS()
-          .timeout(const Duration(seconds: 4), onTimeout: () {
-        Logger.print("⏱️ DNS 查询总超时（4s）");
-        return <String>[];
-      });
-      if (dnsHosts.isNotEmpty) {
-        Logger.print("✅ DNS 命中 ${dnsHosts.length} 条线路，开始校验...");
-        final best = await _findBestHost(dnsHosts, tag: 'DNS');
-        if (best != null && best != _host) {
-          _applyHost(best, persist: true);
-          Logger.print("✅ 后台切换到 DNS 优选线路: $best");
-          Logger.print("================ 后台线路探测 END ==================");
-          return;
-        }
-        if (best != null) {
-          Logger.print("ℹ️ DNS 优选线路与当前一致: $best");
-        }
-      } else {
-        Logger.print("❌ DNS 查询无结果");
-      }
-    } catch (e) {
-      Logger.print("❌ DNS 探测异常: $e");
-    }
-
-    // -------- 第二步：OSS TXT 文件（带超时）--------
-    try {
-      Logger.print("---------------- 后台·OSS TXT ----------------");
+      Logger.print("---------------- 后台·OSS TXT（优先）----------------");
       final ossHosts = await _fetchHostList()
           .timeout(const Duration(seconds: 4), onTimeout: () {
         Logger.print("⏱️ OSS 获取总超时（4s）");
         return <String>[];
       });
       if (ossHosts.isNotEmpty) {
+        ossReachable = true;
         Logger.print("✅ OSS 命中 ${ossHosts.length} 条线路，开始校验...");
         final best = await _findBestHost(ossHosts, tag: 'OSS');
         if (best != null && best != _host) {
@@ -261,11 +239,45 @@ class Config {
           Logger.print("================ 后台线路探测 END ==================");
           return;
         }
+        if (best != null) {
+          Logger.print("ℹ️ OSS 优选线路与当前一致: $best");
+        }
       } else {
-        Logger.print("❌ OSS 获取无结果");
+        Logger.print("❌ OSS 获取无结果（视为 OSS 不可访问，回退 DNS）");
       }
     } catch (e) {
-      Logger.print("❌ OSS 探测异常: $e");
+      Logger.print("❌ OSS 探测异常（视为 OSS 不可访问，回退 DNS）: $e");
+    }
+
+    // -------- 第二步：DNS 查询（OSS 不可访问时兜底）--------
+    if (!ossReachable) {
+      try {
+        Logger.print("---------------- 后台·DNS 兜底 ----------------");
+        final dnsHosts = await _fetchHostsFromDNS()
+            .timeout(const Duration(seconds: 4), onTimeout: () {
+          Logger.print("⏱️ DNS 查询总超时（4s）");
+          return <String>[];
+        });
+        if (dnsHosts.isNotEmpty) {
+          Logger.print("✅ DNS 命中 ${dnsHosts.length} 条线路，开始校验...");
+          final best = await _findBestHost(dnsHosts, tag: 'DNS');
+          if (best != null && best != _host) {
+            _applyHost(best, persist: true);
+            Logger.print("✅ 后台切换到 DNS 优选线路: $best");
+            Logger.print("================ 后台线路探测 END ==================");
+            return;
+          }
+          if (best != null) {
+            Logger.print("ℹ️ DNS 优选线路与当前一致: $best");
+          }
+        } else {
+          Logger.print("❌ DNS 查询无结果");
+        }
+      } catch (e) {
+        Logger.print("❌ DNS 探测异常: $e");
+      }
+    } else {
+      Logger.print("ℹ️ OSS 已可达，跳过 DNS 兜底");
     }
 
     // -------- 第三步：默认兜底（仅在缓存为空时尝试，避免无意义覆盖）--------
@@ -464,37 +476,11 @@ class Config {
     return [];
   }
 
-  /// 手动切换线路时使用：优先 DNS，DNS 无结果时才回退 OSS。
+  /// 手动切换线路时使用：优先 OSS，OSS 不可访问/无结果时才回退 DNS。
   static Future<List<ConfigLineOption>> fetchManualLineOptions() async {
     List<String> candidates = [];
 
-    // -------- 第一步：DNS 查询（优先）--------
-    try {
-      candidates = await _fetchHostsFromDNS();
-      if (candidates.isNotEmpty) {
-        Logger.print('✅ 手动线路来源: DNS (${candidates.length})');
-
-        // DNS 返回的线路直接使用，不需要再走 OSS
-        candidates = _dedupeHosts(candidates);
-        if (candidates.isNotEmpty) {
-          return candidates
-              .map(
-                (host) => ConfigLineOption(
-                  host: host,
-                  success: true,
-                  duration: -1,
-                ),
-              )
-              .toList();
-        }
-      } else {
-        Logger.print('❌ 手动线路 DNS 无结果');
-      }
-    } catch (e) {
-      Logger.print("❌ 手动线路 DNS 拉取异常: $e");
-    }
-
-    // -------- 第二步：OSS TXT 文件（备用）--------
+    // -------- 第一步：OSS TXT 文件（优先）--------
     try {
       candidates = await _fetchHostList();
       if (candidates.isNotEmpty) {
@@ -513,10 +499,35 @@ class Config {
               .toList();
         }
       } else {
-        Logger.print('❌ 手动线路 OSS 无结果');
+        Logger.print('❌ 手动线路 OSS 无结果（视为 OSS 不可访问，回退 DNS）');
       }
     } catch (e) {
-      Logger.print("❌ 手动线路 OSS 拉取异常: $e");
+      Logger.print("❌ 手动线路 OSS 拉取异常（视为 OSS 不可访问，回退 DNS）: $e");
+    }
+
+    // -------- 第二步：DNS 查询（OSS 不可访问时兜底）--------
+    try {
+      candidates = await _fetchHostsFromDNS();
+      if (candidates.isNotEmpty) {
+        Logger.print('✅ 手动线路来源: DNS (${candidates.length})');
+
+        candidates = _dedupeHosts(candidates);
+        if (candidates.isNotEmpty) {
+          return candidates
+              .map(
+                (host) => ConfigLineOption(
+                  host: host,
+                  success: true,
+                  duration: -1,
+                ),
+              )
+              .toList();
+        }
+      } else {
+        Logger.print('❌ 手动线路 DNS 无结果');
+      }
+    } catch (e) {
+      Logger.print("❌ 手动线路 DNS 拉取异常: $e");
     }
 
     // -------- 第三步：默认兜底 --------
