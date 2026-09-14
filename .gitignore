@@ -40,3 +40,6 @@ macos/Flutter/ephemeral/Flutter-Generated.xcconfig
 android/app/proguard/seeds.txt
 android/app/proguard/mapping.txt
 android/app/proguard/unused.txt
+
+# FVM Version Cache
+.fvm/

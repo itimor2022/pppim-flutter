@@ -147,7 +147,7 @@ class RedPacketSendPage extends GetView<RedPacketSendController> {
                     () => Column(
                       children: [
                         /// 如果是群聊 并且 (普通红包 或者 拼手气）
-                        /// 红包数量 (最大500个)
+                        /// 红包数量 (最大2000个)
                         if ((controller.index.value == 0 ||
                                 controller.index.value == 1) &&
                             !controller.isSingle)
@@ -158,10 +158,10 @@ class RedPacketSendPage extends GetView<RedPacketSendController> {
                                 const TextInputType.numberWithOptions(
                                     decimal: true),
                             inputFormatters: [
-                              // 限制整数，最大500
+                              // 限制整数，最大2000
                               FilteringTextInputFormatter.allow(
                                   RegExp(r'^\d*$')),
-                              LengthLimitingTextInputFormatter(3),
+                              LengthLimitingTextInputFormatter(4),
                             ],
                             textController: controller.packetQuantity,
                             onChanged: (p0) {
@@ -173,10 +173,10 @@ class RedPacketSendPage extends GetView<RedPacketSendController> {
                               }
 
                               int count = int.tryParse(p0) ?? 0;
-                              // 最大500个
-                              if (count > 500) {
-                                controller.packetQuantity.text = '500';
-                                count = 500;
+                              // 最大2000个
+                              if (count > 2000) {
+                                controller.packetQuantity.text = '2000';
+                                count = 2000;
                               }
 
                               /// 普通红包：根据总金额和数量计算单个金额
@@ -595,8 +595,8 @@ class RedPacketSendPage extends GetView<RedPacketSendController> {
                                 int count = int.tryParse(
                                         controller.packetQuantity.text) ??
                                     0;
-                                if (count > 500) {
-                                  EasyLoading.showToast("红包数量不能超过500个");
+                                if (count > 2000) {
+                                  EasyLoading.showToast("红包数量不能超过2000个");
                                   return;
                                 }
                                 if (controller.singlePrice.text.isEmpty ||
@@ -630,8 +630,8 @@ class RedPacketSendPage extends GetView<RedPacketSendController> {
                                 int count = int.tryParse(
                                         controller.packetQuantity.text) ??
                                     0;
-                                if (count > 500) {
-                                  EasyLoading.showToast("红包数量不能超过500个");
+                                if (count > 2000) {
+                                  EasyLoading.showToast("红包数量不能超过2000个");
                                   return;
                                 }
                                 if (controller.singlePrice.text.isEmpty ||
