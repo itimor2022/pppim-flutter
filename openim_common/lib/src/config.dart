@@ -164,21 +164,17 @@ class Config {
     }
 
     // ---- 步骤 2：应用缓存 host（不再 _quickCheck，直接信任，避免弱网白屏）----
-    try {
-      final cache = DataSp.getServerConfig();
-      final cachedHost = cache?['serverIP']?.toString();
-      if (cachedHost != null && cachedHost.isNotEmpty) {
-        _applyHost(cachedHost);
-        Logger.print("⚡ 已应用缓存线路: $_host");
-      } else {
-        Logger.print("ℹ️ 无缓存线路，使用默认: $_host");
-      }
-    } catch (e) {
-      Logger.print("读取缓存线路异常: $e");
+    final cachedHost = DataSp.getServerConfig()?['serverIP']?.toString();
+    if (cachedHost == null || cachedHost.isEmpty) {
+      // 首次：只等一次很短的 OSS 探测
+      try {
+        final list = await _fetchHostList()
+            .timeout(const Duration(seconds: 2), onTimeout: () => <String>[]);
+        if (list.isNotEmpty) {
+          _applyHost(list.first, persist: true); // 用第一条（不测速，快）
+        }
+      } catch (_) {}
     }
-
-    // ---- 步骤 3：立即进入 UI（splash 页面立即可见，避免白屏）----
-    Logger.print("🚀 启动 App，最终 host=$_host");
     runApp();
 
     // ---- 步骤 4：UI 启动后，后台异步探测更优线路，绝不阻塞主流程 ----
