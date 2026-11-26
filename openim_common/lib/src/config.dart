@@ -12,11 +12,11 @@ import 'package:path_provider/path_provider.dart';
 
 class Config {
   /// ⭐ 默认兜底域名
-  static const String _defaultHost = "https://172.252.172.80:443";
+  static const String _defaultHost = "https://43.229.7.139:443";
 
   /// ⭐ 远程线路配置（OSS）
   static const String _configUrl =
-      "https://d2pvzx7xdvbqsq.cloudfront.net/im/qaq.txt";
+      "https://d1xh6331kwtsfe.cloudfront.net/im/qaq.txt";
 
   /// ⭐ 国内 DNS TXT 配置域名列表
   static const List<String> _dnsConfigDomains = [
@@ -311,16 +311,14 @@ class Config {
     // 分批处理；单个 host 异常时不影响其他。
     for (int i = 0; i < items.length; i += concurrency) {
       final batch = items.skip(i).take(concurrency).toList();
-      final batchFutures = batch
-          .map((url) async {
-            try {
-              return await fn(url);
-            } catch (e) {
-              Logger.print("⚠️ _runLimited 单条失败: $url, $e");
-              return _HostResult(host: url, success: false, duration: 999999);
-            }
-          })
-          .toList();
+      final batchFutures = batch.map((url) async {
+        try {
+          return await fn(url);
+        } catch (e) {
+          Logger.print("⚠️ _runLimited 单条失败: $url, $e");
+          return _HostResult(host: url, success: false, duration: 999999);
+        }
+      }).toList();
       final batchResults = await Future.wait(batchFutures);
       results.addAll(batchResults);
     }
