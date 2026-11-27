@@ -68,13 +68,12 @@ class ServerConfigLogic extends GetxController {
       IMViews.showToast('Enter Server Address!');
       return;
     }
-    await DataSp.putServerConfig({
-      'serverIP': ipCtrl.text,
-      'authUrl': authCtrl.text,
-      'apiUrl': imApiCtrl.text,
-      'wsUrl': imWsCtrl.text,
-    });
-    IMViews.showToast(StrRes.serverSettingTips);
+    try {
+      await Config.setServerHost(ipCtrl.text, persist: true);
+      IMViews.showToast(StrRes.serverSettingTips);
+    } catch (e) {
+      IMViews.showToast('$e');
+    }
   }
 
   void toggleTab(i) {

@@ -39,6 +39,9 @@ class Config {
 
   /// 当前生效host
   static String _host = _defaultHost;
+
+  /// 用户手动选线后锁定，后台探测不再覆盖
+  static bool _manualLocked = false;
   static final Set<void Function(String oldHost, String newHost)>
       _hostChangedListeners = {};
 
@@ -68,17 +71,24 @@ class Config {
     }
 
     // ⭐ 先校验新线路是否可用
-    final ok = await _quickCheck(newHost);
+    final ok = (await _testHost(newHost)).success;
     if (!ok) {
       Logger.print("❌ 新线路不可用: $newHost");
       throw Exception('线路不可用，请检查网络后重试');
     }
 
     // ⭐ 执行切换
+    _manualLocked = true;
     _applyHost(newHost, persist: persist);
+    // host 未变化时 _applyHost 会提前 return，这里强制落盘
+    if (persist) {
+      DataSp.putServerConfig({"serverIP": _host, "manual": "true"});
+    }
 
     Logger.print("✅ 线路切换成功: $_host");
   }
+
+  static void restoreHost(String host) => _applyHost(host, persist: true);
 
   static void _applyHost(String host, {bool persist = false}) {
     final nextHost = host.trim();
@@ -104,7 +114,8 @@ class Config {
     Logger.print("🔄 host 切换: $oldHost -> $_host (persist=$persist)");
 
     if (persist) {
-      DataSp.putServerConfig({"serverIP": _host});
+      DataSp.putServerConfig(
+          {"serverIP": _host, "manual": _manualLocked.toString()});
       Logger.print("💾 已持久化线路: $_host");
     }
 
@@ -164,7 +175,12 @@ class Config {
     }
 
     // ---- 步骤 2：应用缓存 host（不再 _quickCheck，直接信任，避免弱网白屏）----
-    final cachedHost = DataSp.getServerConfig()?['serverIP']?.toString();
+    final cache = DataSp.getServerConfig();
+    final cachedHost = cache?['serverIP']?.toString();
+    _manualLocked = cache?['manual']?.toString() == 'true';
+    if (cachedHost != null && cachedHost.isNotEmpty) {
+      _applyHost(cachedHost);
+    }
     if (cachedHost == null || cachedHost.isEmpty) {
       // 首次：只等一次很短的 OSS 探测
       try {
@@ -212,6 +228,14 @@ class Config {
   /// - 探测成功后通过 hostChangedListener 通知业务层（自动重连等）。
   /// - 优先级：OSS → DNS → 默认；OSS 拿不到/不可访问时才回退 DNS。
   static Future<void> startBackgroundHostDiscovery() async {
+    if (_manualLocked) {
+      final alive = await _testHost(_host);
+      if (alive.success) {
+        Logger.print("🔒 已手动锁定线路，跳过自动切换: $_host");
+        return;
+      }
+      Logger.print("⚠️ 手动线路已失效，允许自动切换");
+    }
     Logger.print("================ 后台线路探测 START ================");
 
     final cachedHost = DataSp.getServerConfig()?['serverIP']?.toString();

@@ -19,6 +19,7 @@ class IMController extends GetxController with IMCallback, OpenIMLive {
   void onClose() {
     super.close();
     // OpenIM.iMManager.unInitSDK();
+    Config.removeHostChangedListener(_onHostChanged);
     onCloseLive();
     super.onClose();
   }
@@ -27,6 +28,7 @@ class IMController extends GetxController with IMCallback, OpenIMLive {
   void onInit() async {
     super.onInit();
     onInitLive();
+    Config.addHostChangedListener(_onHostChanged);
     // Initialize SDK
     WidgetsBinding.instance.addPostFrameCallback((_) => initOpenIM());
   }
@@ -155,8 +157,27 @@ class IMController extends GetxController with IMCallback, OpenIMLive {
   /// 切线后执行 SDK 重连校验，确保 ws/api 立即切到新域名。
   ///
   /// 默认只等待 SDK 重新初始化完成；登录恢复会在后台异步执行，避免阻塞 UI。
-  Future<bool> reconnectAndVerifyForHostSwitch(
-      {bool waitForLogin = false}) async {
+  Future<bool>? _reconnecting;
+
+  /// 同一时刻只跑一次重连，重复调用复用同一个 Future
+  Future<bool> reconnectAndVerifyForHostSwitch({bool waitForLogin = false}) {
+    final running = _reconnecting;
+    if (running != null) return running;
+    final f = _reconnectImpl(waitForLogin: waitForLogin);
+    _reconnecting = f;
+    f.whenComplete(() {
+      if (identical(_reconnecting, f)) _reconnecting = null;
+    });
+    return f;
+  }
+
+  /// Config 的 host 变化（手动 / 后台自动）都会走到这里
+  void _onHostChanged(String oldHost, String newHost) {
+    Logger.print('🔁 host 变化 $oldHost -> $newHost，重新初始化 SDK');
+    unawaited(reconnectAndVerifyForHostSwitch());
+  }
+
+  Future<bool> _reconnectImpl({bool waitForLogin = false}) async {
     try {
       try {
         await OpenIM.iMManager.unInitSDK().timeout(const Duration(seconds: 3));

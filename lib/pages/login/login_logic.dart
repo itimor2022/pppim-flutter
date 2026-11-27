@@ -316,14 +316,15 @@ class LoginLogic extends GetxController {
       }
 
       final oldHost = Config.serverIp;
-      Config.setServerHost(selected, persist: true);
+      await Config.setServerHost(selected, persist: true);
 
       final reconnected = await LoadingView.singleton.wrap(
         asyncFunction: () => imLogic.reconnectAndVerifyForHostSwitch(),
       );
 
       if (!reconnected) {
-        Config.setServerHost(oldHost, persist: true);
+        Config.restoreHost(oldHost);
+        await imLogic.reconnectAndVerifyForHostSwitch();
         IMViews.showToast('线路重连校验失败，已回退');
         return;
       }
